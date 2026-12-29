@@ -1190,9 +1190,9 @@ class PeftModel(PushToHubMixin, torch.nn.Module):
             del self.prompt_encoder[adapter_name]
             del self.prompt_tokens[adapter_name]
             remaining_adapters = list(self.peft_config)
-            _delete_auxiliary_adapter(
-                self.base_model, adapter_name=adapter_name, new_active_adapters=remaining_adapters or None
-            )
+            # Task heads must follow the single active prompt, even when several survive.
+            active = remaining_adapters[:1] if adapter_name in self.active_adapters else self.active_adapters
+            _delete_auxiliary_adapter(self.base_model, adapter_name=adapter_name, new_active_adapters=active or None)
             if adapter_name in self.active_adapters:
                 if not remaining_adapters:
                     self.active_adapter = []
