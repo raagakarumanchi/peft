@@ -1840,11 +1840,7 @@ def _get_module_names_tied_with_embedding(model) -> list[str]:
         # add those as a potential translation.
         peft_reverse_mapping.update(**{name.replace("base_layer.", ""): name for name in candidates})
 
-        tied_weights.extend(
-            peft_reverse_mapping.get(k, k)
-            for k, v in tied_weights_keys.items()
-            if peft_reverse_mapping.get(v, v) in candidates
-        )
+        tied_weights.extend(k for k, v in tied_weights_keys.items() if peft_reverse_mapping.get(v, v) in candidates)
 
     elif model._tied_weights_keys is not None:
         # Extend this in case custom models want to provide `_tied_weights_keys` as a list of tied parameter names.
