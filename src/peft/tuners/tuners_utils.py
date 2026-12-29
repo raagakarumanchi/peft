@@ -513,6 +513,39 @@ class BaseTuner(nn.Module, ABC):
         """
         ...
 
+    def _sync_base_bias(self, inference_mode: bool) -> None:
+        """Apply the active bias policy without touching auxiliary heads or adapter-owned biases."""
+        if not any(getattr(cfg, "bias", "none") != "none" for cfg in self.peft_config.values()):
+            return
+
+        policies = (
+            set()
+            if inference_mode
+            else {getattr(self.peft_config[name], "bias", "none") for name in self.active_adapters}
+        )
+        for policy in policies:
+            if policy not in ("none", "all") and not policy.endswith("_only"):
+                raise NotImplementedError(f"Requested bias: {policy}, is not implemented.")
+
+        targeted = set()
+        if any(policy.endswith("_only") for policy in policies):
+            for module in self.model.modules():
+                if isinstance(module, BaseTunerLayer) and any(
+                    name in module._all_available_adapter_names() for name in self.active_adapters
+                ):
+                    bias = getattr(module.get_base_layer(), "bias", None)
+                    if bias is not None:
+                        targeted.add(id(bias))
+
+        excluded = _get_tuner_state_dict_key_prefixes(self.model)
+        excluded.update(
+            name for name, module in self.model.named_modules() if isinstance(module, AuxiliaryTrainingWrapper)
+        )
+        for name, param in self.model.named_parameters():
+            if name.rsplit(".", 1)[-1] != "bias" or _is_key_under_prefixes(remove_torch_wrapper_names(name), excluded):
+                continue
+            param.requires_grad = "all" in policies or id(param) in targeted
+
     def _mark_only_adapters_as_trainable(self, model: nn.Module) -> None:
         """
         A helper method to mark only the adapter layers as trainable (i.e. module.requires_grad = False).
@@ -531,22 +564,6 @@ class BaseTuner(nn.Module, ABC):
                 # themselves
                 continue
             p.requires_grad = False
-
-        for active_adapter in self.active_adapters:
-            bias = getattr(self.peft_config[active_adapter], "bias", "none")
-            if bias == "none":
-                continue
-
-            if bias == "all":
-                for n, p in model.named_parameters():
-                    if (n == "bias") or n.endswith(".bias"):
-                        p.requires_grad = True
-            elif bias.endswith("_only"):  # e.g. "lora_only" or "boft_only"
-                for m in model.modules():
-                    if isinstance(m, self.tuner_layer_cls) and hasattr(m, "bias") and m.bias is not None:
-                        m.bias.requires_grad = True
-            else:
-                raise NotImplementedError(f"Requested bias: {bias}, is not implemented.")
 
         for module in model.modules():
             if isinstance(module, self.tuner_layer_cls):
@@ -1241,6 +1258,7 @@ class BaseTuner(nn.Module, ABC):
         # layers will be activated, which we don't want.
         self.set_adapter(self.active_adapters, inference_mode=peft_config.inference_mode)
         self._mark_only_adapters_as_trainable(model)
+        self._sync_base_bias(peft_config.inference_mode)
 
         set_additional_trainable_modules(
             model=model,
@@ -1480,6 +1498,7 @@ class BaseTuner(nn.Module, ABC):
             self.model, adapter_name=adapter_name, inference_mode=inference_mode, layer_cls=self.tuner_layer_cls
         )
         self.active_adapter = adapter_name
+        self._sync_base_bias(inference_mode)
 
     @staticmethod
     def get_model_config(model: nn.Module) -> dict:

@@ -174,22 +174,6 @@ class MixedModel(BaseTuner):
             if not any(prefix in n for prefix in PREFIXES):
                 p.requires_grad = False
 
-        for active_adapter in self.active_adapters:
-            bias = getattr(self.peft_config[active_adapter], "bias", "none")
-            if bias == "none":
-                continue
-
-            if bias == "all":
-                for n, p in model.named_parameters():
-                    if "bias" in n:
-                        p.requires_grad = True
-            elif bias.endswith("_only"):  # e.g. "lora_only" or "oft_only"
-                for m in model.modules():
-                    if isinstance(m, Layers) and hasattr(m, "bias") and m.bias is not None:
-                        m.bias.requires_grad = True
-            else:
-                raise ValueError(f"Requested bias: {bias}, is not implemented.")
-
     @staticmethod
     def _create_new_module(config, adapter_name, target, **kwargs):
         gptq_quantization_config = kwargs.get("gptq_quantization_config", None)
@@ -226,6 +210,7 @@ class MixedModel(BaseTuner):
                     module.unmerge()
                 module.set_adapter(adapter_name, inference_mode=inference_mode)
         self.active_adapter = adapter_name
+        self._sync_base_bias(inference_mode)
 
     @staticmethod
     def _prepare_adapter_config(peft_config, model_config):
