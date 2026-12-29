@@ -63,13 +63,16 @@ model.print_trainable_parameters()
 
 # data preprocessing
 tokenizer = AutoTokenizer.from_pretrained(model_name_or_path)
+target_max_length = max(len(tokenizer(label)["input_ids"]) for label in classes)
 
 
 def preprocess_function(examples):
     inputs = examples[text_column]
     targets = examples[label_column]
     model_inputs = tokenizer(inputs, max_length=max_length, padding="max_length", truncation=True, return_tensors="pt")
-    labels = tokenizer(targets, max_length=3, padding="max_length", truncation=True, return_tensors="pt")
+    labels = tokenizer(
+        targets, max_length=target_max_length, padding="max_length", truncation=True, return_tensors="pt"
+    )
     labels = labels["input_ids"]
     labels[labels == tokenizer.pad_token_id] = -100
     model_inputs["labels"] = labels
@@ -137,9 +140,9 @@ for epoch in range(num_epochs):
             tokenizer.batch_decode(torch.argmax(outputs.logits, -1).detach().cpu().numpy(), skip_special_tokens=True)
         )
 
-    eval_epoch_loss = eval_loss / len(train_dataloader)
+    eval_epoch_loss = eval_loss / len(eval_dataloader)
     eval_ppl = torch.exp(eval_epoch_loss)
-    train_epoch_loss = total_loss / len(eval_dataloader)
+    train_epoch_loss = total_loss / len(train_dataloader)
     train_ppl = torch.exp(train_epoch_loss)
     print(f"{epoch=}: {train_ppl=} {train_epoch_loss=} {eval_ppl=} {eval_epoch_loss=}")
 
