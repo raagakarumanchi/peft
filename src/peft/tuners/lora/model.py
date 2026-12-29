@@ -446,7 +446,7 @@ class LoraModel(BaseTuner):
 
         # Checks if the target is marked as a tied layer
         # If true, we add the reference to lora adapters of embedding layer in `tied_adapter`
-        is_tied = target_name in (getattr(lora_config, "target_modules_to_tie", []) or [])
+        is_tied = self._check_tied_module_exists(lora_config, current_key)
         tied_adapter = {}
         if is_tied:
             tied_module = self.model.get_input_embeddings()
@@ -509,6 +509,7 @@ class LoraModel(BaseTuner):
                 lora_alpha=alpha,
                 target_name=current_key,
                 config=lora_config,
+                **({"tied_adapter": tied_adapter} if is_tied else {}),
             )
 
             base_layer = target.get_base_layer()
